@@ -1,0 +1,19 @@
+# Ignore these files
+.DS_Store
+Thumbs.db
+
+# XAMPP specific
+xampp/
+
+# PHPStorm
+.idea/
+
+# VS Code
+.vscode/
+
+# Logs
+*.log
+
+# Local environment
+.env
+.env.local

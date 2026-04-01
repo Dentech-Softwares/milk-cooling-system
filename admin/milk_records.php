@@ -34,7 +34,7 @@ if ($filter_farmer) {
     $types .= "i";
 }
 
-$sql .= " ORDER BY mr.collection_date DESC";
+$sql .= " ORDER BY mr.collection_date ASC";
 
 $stmt = $conn->prepare($sql);
 if (!empty($params)) {
@@ -128,9 +128,9 @@ $farmers = $farmer_stmt->get_result();
                         <a href="add_milk.php" class="btn btn-primary">+ Record New Delivery</a>
                     </div>
                     <div class="card-body">
-                        <form method="GET" action="" class="filter-group">
-                            <input type="date" name="filter_date" class="form-control" value="<?php echo htmlspecialchars($filter_date); ?>">
-                            <select name="farmer_id" class="form-control" style="min-width: 200px;">
+                        <form method="GET" action="" class="filter-group" id="filterForm">
+                            <input type="date" id="filter_date" name="filter_date" class="form-control" value="<?php echo htmlspecialchars($filter_date); ?>" onchange="this.form.submit()">
+                            <select name="farmer_id" class="form-control" style="min-width: 200px;" onchange="this.form.submit()">
                                 <option value="">All Farmers</option>
                                 <?php 
                                 $farmers->data_seek(0);
@@ -140,7 +140,6 @@ $farmers = $farmer_stmt->get_result();
                                     </option>
                                 <?php endwhile; ?>
                             </select>
-                            <button type="submit" class="btn btn-primary">Filter</button>
                             <a href="milk_records.php" class="btn btn-secondary">Clear</a>
                         </form>
                         
@@ -148,6 +147,7 @@ $farmers = $farmer_stmt->get_result();
                             <table>
                                 <thead>
                                     <tr>
+                                        <th>#</th>
                                         <th>Date & Time</th>
                                         <th>Farmer</th>
                                         <th>Phone</th>
@@ -159,9 +159,10 @@ $farmers = $farmer_stmt->get_result();
                                 </thead>
                                 <tbody>
                                     <?php if ($records->num_rows > 0): ?>
-                                        <?php while ($record = $records->fetch_assoc()): ?>
+                                        <?php $num = 1; while ($record = $records->fetch_assoc()): ?>
                                             <tr>
-                                                <td><?php echo date('d M Y, g:i A', strtotime($record['collection_date'])); ?></td>
+                                                <td><?php echo $num++; ?></td>
+                                                <td><?php echo date('d M Y, g:i:s A', strtotime($record['collection_date'])); ?></td>
                                                 <td><strong><?php echo htmlspecialchars($record['farmer_name']); ?></strong></td>
                                                 <td><?php echo htmlspecialchars($record['farmer_phone']); ?></td>
                                                 <td><?php echo number_format($record['liters'], 2); ?> L</td>
@@ -185,5 +186,13 @@ $farmers = $farmer_stmt->get_result();
     </div>
     
     <script src="../assets/js/main.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const dateInput = document.getElementById('filter_date');
+            dateInput.addEventListener('change', function() {
+                console.log('Selected date:', this.value);
+            });
+        });
+    </script>
 </body>
 </html>

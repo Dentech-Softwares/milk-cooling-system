@@ -22,8 +22,9 @@ $stmt->bind_param("ss", $today_start, $today_end);
 $stmt->execute();
 $today_stats = $stmt->get_result()->fetch_assoc();
 
-// Get recent milk records
-$recent_stmt = $conn->prepare("SELECT mr.*, f.name as farmer_name FROM milk_records mr JOIN farmers f ON mr.farmer_id = f.id ORDER BY mr.collection_date DESC LIMIT 10");
+// Get recent milk records (today only)
+$recent_stmt = $conn->prepare("SELECT mr.*, f.name as farmer_name FROM milk_records mr JOIN farmers f ON mr.farmer_id = f.id WHERE mr.collection_date BETWEEN ? AND ? ORDER BY mr.collection_date DESC");
+$recent_stmt->bind_param("ss", $today_start, $today_end);
 $recent_stmt->execute();
 $recent_records = $recent_stmt->get_result();
 
@@ -132,45 +133,45 @@ $liters_change = $yesterday_stats['total_liters'] > 0 ? (($today_stats['total_li
                     </a>
                 </div>
                 
-                <!-- Recent Collections -->
+                <!-- Today's Collections -->
                 <div class="card">
-                    <div class="card-header">
-                        <h2>Recent Milk Collections</h2>
-                        <a href="milk_records.php" class="btn btn-primary btn-sm">View All</a>
+                    <div class="card-header" onclick="toggleCollections()" style="cursor: pointer;">
+                        <h2>Today's Collections <span style="color: var(--text-muted); font-weight: normal; font-size: 14px;">(<?php echo $recent_records->num_rows; ?> records)</span></h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="collectionsIcon" style="transition: transform 0.3s;"><path d="m6 9 6 6 6-6"/></svg>
                     </div>
-                    <div class="card-body" style="padding: 0;">
-                        <div class="table-container">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Date & Time</th>
-                                        <th>Farmer</th>
-                                        <th>Liters</th>
-                                        <th>Price/L</th>
-                                        <th>Total</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if ($recent_records->num_rows > 0): ?>
-                                        <?php while ($record = $recent_records->fetch_assoc()): ?>
-                                            <tr>
-                                                <td><?php echo date('d M Y, g:i A', strtotime($record['collection_date'])); ?></td>
-                                                <td><?php echo htmlspecialchars($record['farmer_name']); ?></td>
-                                                <td><?php echo number_format($record['liters'], 2); ?> L</td>
-                                                <td>KES <?php echo number_format($record['price_per_liter'], 2); ?></td>
-                                                <td><strong>KES <?php echo number_format($record['total_amount'], 0); ?></strong></td>
-                                            </tr>
-                                        <?php endwhile; ?>
-                                    <?php else: ?>
-                                        <tr>
-                                            <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 40px;">No milk records found today</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                    <div id="collectionsList" style="display: none; padding: 15px;">
+                        <?php if ($recent_records->num_rows > 0): ?>
+                            <?php while ($record = $recent_records->fetch_assoc()): ?>
+                                <div style="padding: 10px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
+                                    <div>
+                                        <strong><?php echo htmlspecialchars($record['farmer_name']); ?></strong><br>
+                                        <small style="color: var(--text-muted);"><?php echo date('d M Y, g:i:s A', strtotime($record['collection_date'])); ?></small>
+                                    </div>
+                                    <div style="text-align: right;">
+                                        <strong><?php echo number_format($record['liters'], 2); ?> L</strong><br>
+                                        <small>KES <?php echo number_format($record['total_amount'], 0); ?></small>
+                                    </div>
+                                </div>
+                            <?php endwhile; ?>
+                        <?php else: ?>
+                            <p style="text-align: center; color: var(--text-muted); padding: 20px;">No collections today</p>
+                        <?php endif; ?>
                     </div>
                 </div>
+
+<script>
+function toggleCollections() {
+    var el = document.getElementById('collectionsList');
+    var icon = document.getElementById('collectionsIcon');
+    if (el.style.display === 'none') {
+        el.style.display = 'block';
+        icon.style.transform = 'rotate(180deg)';
+    } else {
+        el.style.display = 'none';
+        icon.style.transform = 'rotate(0deg)';
+    }
+}
+</script>
             </main>
         </div>
     </div>

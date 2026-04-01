@@ -11,8 +11,25 @@ $page_title = 'Reports';
 $page_subtitle = 'Generate and view reports';
 
 $report_type = $_GET['type'] ?? 'daily';
-$start_date = $_GET['start_date'] ?? date('Y-m-d');
-$end_date = $_GET['end_date'] ?? date('Y-m-d');
+
+$start_date_input = $_GET['start_date'] ?? '';
+$end_date_input = $_GET['end_date'] ?? '';
+
+if (!empty($start_date_input)) {
+    $start_date = $start_date_input;
+} else {
+    $start_date = date('Y-m-d');
+    $end_date = date('Y-m-d');
+}
+
+if (!empty($end_date_input)) {
+    $end_date = $end_date_input;
+} elseif ($report_type === 'monthly') {
+    $end_date = date('Y-m-d');
+} else {
+    $end_date = $start_date;
+}
+
 $farmer_id = $_GET['farmer_id'] ?? '';
 
 $farmer_stmt = $conn->prepare("SELECT id, name FROM farmers ORDER BY name");
@@ -23,21 +40,24 @@ if ($report_type === 'daily') {
     $sql = "SELECT mr.*, f.name as farmer_name, f.phone as farmer_phone
             FROM milk_records mr
             JOIN farmers f ON mr.farmer_id = f.id
-            WHERE DATE(mr.collection_date) = ?";
+            WHERE DATE(mr.collection_date) = ?
+            ORDER BY mr.collection_date ASC";
     $params = [$start_date];
     $types = "s";
 } elseif ($report_type === 'monthly') {
     $sql = "SELECT mr.*, f.name as farmer_name, f.phone as farmer_phone
             FROM milk_records mr
             JOIN farmers f ON mr.farmer_id = f.id
-            WHERE DATE(mr.collection_date) BETWEEN ? AND ?";
+            WHERE DATE(mr.collection_date) BETWEEN ? AND ?
+            ORDER BY mr.collection_date ASC";
     $params = [$start_date, $end_date];
     $types = "ss";
 } elseif ($report_type === 'farmer') {
     $sql = "SELECT mr.*, f.name as farmer_name, f.phone as farmer_phone
             FROM milk_records mr
             JOIN farmers f ON mr.farmer_id = f.id
-            WHERE mr.farmer_id = ?";
+            WHERE mr.farmer_id = ?
+            ORDER BY mr.collection_date DESC";
     $params = [$farmer_id];
     $types = "i";
 }
@@ -47,34 +67,46 @@ $stmt->bind_param($types, ...$params);
 $stmt->execute();
 $records = $stmt->get_result();
 
-$total_liters = 0;
-$total_amount = 0;
-$unique_farmers = [];
+if ($report_type === 'daily' || $report_type === 'monthly') {
+    $sum_sql = "SELECT COALESCE(SUM(liters), 0) as total_liters, COALESCE(SUM(total_amount), 0) as total_amount, COUNT(DISTINCT farmer_id) as total_farmers FROM milk_records WHERE DATE(collection_date) " . ($report_type === 'daily' ? '= ?' : 'BETWEEN ? AND ?');
+    $sum_stmt = $conn->prepare($sum_sql);
+    $sum_stmt->bind_param($types, ...$params);
+    $sum_stmt->execute();
+    $sum_result = $sum_stmt->get_result()->fetch_assoc();
+    $total_liters = $sum_result['total_liters'];
+    $total_amount = $sum_result['total_amount'];
+    $unique_farmers = $sum_result['total_farmers'];
+} else {
+    $total_liters = 0;
+    $total_amount = 0;
+    $unique_farmers = 0;
+    while ($r = $records->fetch_assoc()) {
+        $total_liters += $r['liters'];
+        $total_amount += $r['total_amount'];
+        $unique_farmers++;
+    }
+    $records->data_seek(0);
+}
 
-while ($r = $records->fetch_assoc()) {
-    $total_liters += $r['liters'];
-    $total_amount += $r['total_amount'];
-    $unique_farmers[] = $r['farmer_id'];
+$total_paid = 0;
+if ($report_type !== 'farmer') {
+    $payments_sql = "SELECT COALESCE(SUM(amount), 0) as total_paid FROM payments WHERE payment_status = 'paid'";
+    if ($report_type === 'daily') {
+        $payments_sql .= " AND DATE(payment_date) = ?";
+        $p_params = [$start_date];
+        $p_types = "s";
+    } elseif ($report_type === 'monthly') {
+        $payments_sql .= " AND DATE(payment_date) BETWEEN ? AND ?";
+        $p_params = [$start_date, $end_date];
+        $p_types = "ss";
+    }
+    $payments_stmt = $conn->prepare($payments_sql);
+    if (!empty($p_params)) {
+        $payments_stmt->bind_param($p_types, ...$p_params);
+    }
+    $payments_stmt->execute();
+    $total_paid = $payments_stmt->get_result()->fetch_assoc()['total_paid'];
 }
-$unique_farmers = count(array_unique($unique_farmers));
-$records->data_seek(0);
-
-$payments_sql = "SELECT COALESCE(SUM(amount), 0) as total_paid FROM payments WHERE payment_status = 'paid'";
-if ($report_type === 'daily') {
-    $payments_sql .= " AND DATE(payment_date) = ?";
-    $p_params = [$start_date];
-    $p_types = "s";
-} elseif ($report_type === 'monthly') {
-    $payments_sql .= " AND DATE(payment_date) BETWEEN ? AND ?";
-    $p_params = [$start_date, $end_date];
-    $p_types = "ss";
-}
-$payments_stmt = $conn->prepare($payments_sql);
-if (!empty($p_params)) {
-    $payments_stmt->bind_param($p_types, ...$p_params);
-}
-$payments_stmt->execute();
-$total_paid = $payments_stmt->get_result()->fetch_assoc()['total_paid'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -99,24 +131,28 @@ $total_paid = $payments_stmt->get_result()->fetch_assoc()['total_paid'];
                         <h2>Generate Report</h2>
                     </div>
                     <div class="card-body">
-                        <form method="GET" action="" class="filter-group">
-                            <select name="type" id="report_type" class="form-control" onchange="toggleFields()" style="min-width: 160px;">
+                        <form method="GET" action="" class="filter-group" id="reportForm">
+                            <input type="hidden" name="type" value="<?php echo htmlspecialchars($report_type); ?>">
+                            <input type="hidden" name="start_date" value="<?php echo htmlspecialchars($start_date); ?>">
+                            <input type="hidden" name="end_date" value="<?php echo htmlspecialchars($end_date); ?>">
+                            <input type="hidden" name="farmer_id" value="<?php echo htmlspecialchars($farmer_id); ?>">
+                            <select name="type" id="report_type" class="form-control" onchange="document.querySelector('input[name=\'type\']').value = this.value; toggleFields(); this.form.submit()" style="min-width: 160px;">
                                 <option value="daily" <?php echo $report_type === 'daily' ? 'selected' : ''; ?>>Daily Report</option>
                                 <option value="monthly" <?php echo $report_type === 'monthly' ? 'selected' : ''; ?>>Monthly Report</option>
                                 <option value="farmer" <?php echo $report_type === 'farmer' ? 'selected' : ''; ?>>Farmer Statement</option>
                             </select>
                             
                             <div id="single_date">
-                                <input type="date" name="start_date" value="<?php echo htmlspecialchars($start_date); ?>" id="date_input" class="form-control">
+                                <input type="date" id="start_date_visible" value="<?php echo htmlspecialchars($start_date); ?>" class="form-control" onchange="document.querySelector('input[name=\'start_date\']').value = this.value; this.form.submit()">
                             </div>
                             
                             <div id="date_range" style="display: none;">
-                                <input type="date" name="start_date" value="<?php echo htmlspecialchars($start_date); ?>" class="form-control">
-                                <input type="date" name="end_date" value="<?php echo htmlspecialchars($end_date); ?>" class="form-control">
+                                <input type="date" id="start_date_range" value="<?php echo htmlspecialchars($start_date); ?>" class="form-control" onchange="document.querySelector('input[name=\'start_date\']').value = this.value; this.form.submit()">
+                                <input type="date" id="end_date_range" value="<?php echo htmlspecialchars($end_date); ?>" class="form-control" onchange="document.querySelector('input[name=\'end_date\']').value = this.value; this.form.submit()">
                             </div>
                             
                             <div id="farmer_select" style="display: none;">
-                                <select name="farmer_id" class="form-control">
+                                <select name="farmer_id_select" class="form-control" onchange="document.querySelector('input[name=\'farmer_id\']').value = this.value; this.form.submit()">
                                     <option value="">Select Farmer</option>
                                     <?php 
                                     $farmers->data_seek(0);
@@ -126,7 +162,7 @@ $total_paid = $payments_stmt->get_result()->fetch_assoc()['total_paid'];
                                 </select>
                             </div>
                             
-                            <button type="submit" class="btn btn-primary">Generate</button>
+                            <a href="reports.php" class="btn btn-secondary">Clear</a>
                         </form>
                     </div>
                 </div>
@@ -182,6 +218,7 @@ $total_paid = $payments_stmt->get_result()->fetch_assoc()['total_paid'];
                             <table>
                                 <thead>
                                     <tr>
+                                        <th>#</th>
                                         <th>Date & Time</th>
                                         <th>Farmer</th>
                                         <th>Phone</th>
@@ -192,9 +229,10 @@ $total_paid = $payments_stmt->get_result()->fetch_assoc()['total_paid'];
                                 </thead>
                                 <tbody>
                                     <?php if ($records->num_rows > 0): ?>
-                                        <?php while ($record = $records->fetch_assoc()): ?>
+                                        <?php $num = 1; while ($record = $records->fetch_assoc()): ?>
                                             <tr>
-                                                <td><?php echo date('d M Y, g:i A', strtotime($record['collection_date'])); ?></td>
+                                                <td><?php echo $num++; ?></td>
+                                                <td><?php echo date('d M Y, g:i:s A', strtotime($record['collection_date'])); ?></td>
                                                 <td><strong><?php echo htmlspecialchars($record['farmer_name']); ?></strong></td>
                                                 <td><?php echo htmlspecialchars($record['farmer_phone']); ?></td>
                                                 <td><?php echo number_format($record['liters'], 2); ?> L</td>
@@ -224,7 +262,27 @@ $total_paid = $payments_stmt->get_result()->fetch_assoc()['total_paid'];
             document.getElementById('date_range').style.display = type === 'monthly' ? 'block' : 'none';
             document.getElementById('farmer_select').style.display = type === 'farmer' ? 'block' : 'none';
         }
-        toggleFields();
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const type = urlParams.get('type') || 'daily';
+            const startDate = urlParams.get('start_date');
+            const endDate = urlParams.get('end_date');
+            
+            document.getElementById('report_type').value = type;
+            
+            if (startDate) {
+                document.getElementById('start_date_visible').value = startDate;
+                document.getElementById('start_date_range').value = startDate;
+                document.querySelector('input[name="start_date"]').value = startDate;
+            }
+            if (endDate) {
+                document.getElementById('end_date_range').value = endDate;
+                document.querySelector('input[name="end_date"]').value = endDate;
+            }
+            
+            toggleFields();
+        });
     </script>
 </body>
 </html>

@@ -77,15 +77,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div class="card-body">
                         <form method="POST" action="">
                             <div class="form-group">
-                                <label for="farmer_id">Select Farmer</label>
-                                <select id="farmer_id" name="farmer_id" class="form-control" required>
-                                    <option value="">-- Select Farmer --</option>
-                                    <?php while ($farmer = $farmers->fetch_assoc()): ?>
-                                        <option value="<?php echo $farmer['id']; ?>">
-                                            <?php echo htmlspecialchars($farmer['name'] . ' - ' . $farmer['phone']); ?>
-                                        </option>
-                                    <?php endwhile; ?>
-                                </select>
+                                <label for="farmer_search">Search Farmer</label>
+                                <input type="text" id="farmer_search" class="form-control" placeholder="Start typing to search farmer..." autocomplete="off">
+                                <input type="hidden" id="farmer_id" name="farmer_id">
+                                <div id="farmer_results" class="search-results" style="display: none;"></div>
                             </div>
                             
                             <div class="form-group">
@@ -116,58 +111,104 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 
                 <!-- Today's Collections -->
                 <div class="card">
-                    <div class="card-header">
-                        <h2>Today's Collections</h2>
-                        <a href="milk_records.php" class="btn btn-secondary btn-sm">View All</a>
+                    <div class="card-header" onclick="toggleSection('todayCollections')" style="cursor: pointer;">
+                        <h2>Today's Collections <span style="color: var(--text-muted); font-weight: normal; font-size: 14px;">(<?php echo $today_records->num_rows; ?> records)</span></h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="todayCollectionsIcon" style="transition: transform 0.3s;"><path d="m6 9 6 6 6-6"/></svg>
                     </div>
-                    <div class="card-body" style="padding: 0;">
-                        <?php
-                        $today = date('Y-m-d');
-                        $today_start = $today . ' 00:00:00';
-                        $today_end = $today . ' 23:59:59';
-                        
-                        $today_stmt = $conn->prepare("SELECT mr.*, f.name as farmer_name, u.name as recorded_by FROM milk_records mr JOIN farmers f ON mr.farmer_id = f.id JOIN users u ON mr.user_id = u.id WHERE mr.collection_date BETWEEN ? AND ? ORDER BY mr.collection_date DESC");
-                        $today_stmt->bind_param("ss", $today_start, $today_end);
-                        $today_stmt->execute();
-                        $today_records = $today_stmt->get_result();
-                        ?>
-                        
-                        <div class="table-container">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Time</th>
-                                        <th>Farmer</th>
-                                        <th>Liters</th>
-                                        <th>Total</th>
-                                        <th>Recorded By</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if ($today_records->num_rows > 0): ?>
-                                        <?php while ($record = $today_records->fetch_assoc()): ?>
-                                            <tr>
-                                                <td><?php echo date('g:i A', strtotime($record['collection_date'])); ?></td>
-                                                <td><?php echo htmlspecialchars($record['farmer_name']); ?></td>
-                                                <td><?php echo number_format($record['liters'], 2); ?> L</td>
-                                                <td><strong>KES <?php echo number_format($record['total_amount'], 0); ?></strong></td>
-                                                <td><small><?php echo htmlspecialchars($record['recorded_by']); ?></small></td>
-                                            </tr>
-                                        <?php endwhile; ?>
-                                    <?php else: ?>
-                                        <tr>
-                                            <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 40px;">No collections today</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                    <div id="todayCollections" style="display: none; padding: 15px;">
+                        <?php if ($today_records->num_rows > 0): ?>
+                            <?php while ($record = $today_records->fetch_assoc()): ?>
+                                <div style="padding: 10px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
+                                    <div>
+                                        <strong><?php echo htmlspecialchars($record['farmer_name']); ?></strong><br>
+                                        <small style="color: var(--text-muted);"><?php echo date('d M Y, g:i:s A', strtotime($record['collection_date'])); ?> - <?php echo htmlspecialchars($record['recorded_by']); ?></small>
+                                    </div>
+                                    <div style="text-align: right;">
+                                        <strong><?php echo number_format($record['liters'], 2); ?> L</strong><br>
+                                        <small>KES <?php echo number_format($record['total_amount'], 0); ?></small>
+                                    </div>
+                                </div>
+                            <?php endwhile; ?>
+                        <?php else: ?>
+                            <p style="text-align: center; color: var(--text-muted); padding: 20px;">No collections today</p>
+                        <?php endif; ?>
                     </div>
                 </div>
+
+<script>
+function toggleSection(id) {
+    var el = document.getElementById(id);
+    var icon = document.getElementById(id + 'Icon');
+    if (el.style.display === 'none') {
+        el.style.display = 'block';
+        icon.style.transform = 'rotate(180deg)';
+    } else {
+        el.style.display = 'none';
+        icon.style.transform = 'rotate(0deg)';
+    }
+}
+</script>
             </main>
         </div>
     </div>
     
     <script src="../assets/js/main.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const searchInput = document.getElementById('farmer_search');
+            const farmerIdInput = document.getElementById('farmer_id');
+            const resultsDiv = document.getElementById('farmer_results');
+            let searchTimeout;
+
+            searchInput.addEventListener('input', function() {
+                clearTimeout(searchTimeout);
+                const term = this.value.trim();
+                
+                if (term.length < 2) {
+                    resultsDiv.style.display = 'none';
+                    resultsDiv.innerHTML = '';
+                    return;
+                }
+                
+                searchTimeout = setTimeout(function() {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('GET', '../api/search_farmers.php?q=' + encodeURIComponent(term), true);
+                    xhr.onreadystatechange = function() {
+                        if (xhr.readyState === 4 && xhr.status === 200) {
+                            const farmers = JSON.parse(xhr.responseText);
+                            if (farmers.length > 0) {
+                                let html = '';
+                                farmers.forEach(function(farmer) {
+                                    html += '<div class="search-result-item" data-id="' + farmer.id + '" data-name="' + farmer.name + '">' +
+                                        '<strong>' + farmer.name + '</strong><br><small>' + farmer.phone + '</small>' +
+                                        '</div>';
+                                });
+                                resultsDiv.innerHTML = html;
+                                resultsDiv.style.display = 'block';
+                                
+                                document.querySelectorAll('.search-result-item').forEach(function(item) {
+                                    item.addEventListener('click', function() {
+                                        searchInput.value = this.getAttribute('data-name');
+                                        farmerIdInput.value = this.getAttribute('data-id');
+                                        resultsDiv.style.display = 'none';
+                                    });
+                                });
+                            } else {
+                                resultsDiv.innerHTML = '<div class="search-result-item">No farmers found</div>';
+                                resultsDiv.style.display = 'block';
+                            }
+                        }
+                    };
+                    xhr.send();
+                }, 200);
+            });
+
+            document.addEventListener('click', function(e) {
+                if (!searchInput.contains(e.target) && !resultsDiv.contains(e.target)) {
+                    resultsDiv.style.display = 'none';
+                }
+            });
+        });
+    </script>
 </body>
 </html>

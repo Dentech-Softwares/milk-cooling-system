@@ -111,17 +111,16 @@ $farmers = $stmt->get_result();
                 <!-- Search & Actions -->
                 <div class="card">
                     <div class="card-header">
-                        <h2>All Farmers (<?php echo $farmers->num_rows; ?>)</h2>
+                        <h2>All Farmers</h2>
                         <button class="btn btn-primary" onclick="openModal('addFarmerModal')">+ Add Farmer</button>
                     </div>
                     <div class="card-body">
-                        <form method="GET" action="" class="search-box" style="max-width: 500px;">
-                            <input type="text" name="search" placeholder="Search by name or phone..." value="<?php echo htmlspecialchars($search); ?>">
-                            <button type="submit" class="btn btn-secondary">Search</button>
+                        <div class="search-box" style="max-width: 500px;">
+                            <input type="text" id="instantSearch" placeholder="Search by name or phone..." value="<?php echo htmlspecialchars($search); ?>">
                             <?php if ($search): ?>
                                 <a href="farmers.php" class="btn btn-outline">Clear</a>
                             <?php endif; ?>
-                        </form>
+                        </div>
                         
                         <div class="table-container">
                             <table>
@@ -134,11 +133,11 @@ $farmers = $stmt->get_result();
                                         <th>Actions</th>
                                     </tr>
                                 </thead>
-                                <tbody>
+                                <tbody id="farmersTableBody">
                                     <?php if ($farmers->num_rows > 0): ?>
                                         <?php $count = 1; while ($farmer = $farmers->fetch_assoc()): ?>
-                                            <tr>
-                                                <td><?php echo $count++; ?></td>
+                                            <tr data-search="<?php echo htmlspecialchars(strtolower($farmer['name'] . ' ' . $farmer['phone'])); ?>">
+                                                <td class="row-num"><?php echo $count++; ?></td>
                                                 <td><strong><?php echo htmlspecialchars($farmer['name']); ?></strong></td>
                                                 <td><?php echo htmlspecialchars($farmer['phone']); ?></td>
                                                 <td><?php echo htmlspecialchars($farmer['id_number'] ?: '-'); ?></td>
@@ -244,6 +243,33 @@ $farmers = $stmt->get_result();
                 window.location.href = 'farmers.php?delete=' + id;
             }
         }
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            const searchInput = document.getElementById('instantSearch');
+            const tableBody = document.getElementById('farmersTableBody');
+            const rows = tableBody.querySelectorAll('tr[data-search]');
+            
+            searchInput.addEventListener('input', function() {
+                const searchTerm = this.value.toLowerCase();
+                let visibleCount = 0;
+                
+                rows.forEach(function(row) {
+                    const searchData = row.getAttribute('data-search');
+                    if (searchTerm === '' || searchData.includes(searchTerm)) {
+                        row.style.display = '';
+                        visibleCount++;
+                        row.querySelector('.row-num').textContent = visibleCount;
+                    } else {
+                        row.style.display = 'none';
+                    }
+                });
+                
+                const noResults = tableBody.querySelector('tr td[colspan="5"]');
+                if (noResults) {
+                    noResults.textContent = 'No farmers found';
+                }
+            });
+        });
     </script>
 </body>
 </html>

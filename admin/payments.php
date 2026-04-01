@@ -64,7 +64,7 @@ $payments_stmt = $conn->prepare("
     FROM payments p
     JOIN farmers f ON p.farmer_id = f.id
     JOIN users u ON p.user_id = u.id
-    ORDER BY p.payment_date DESC
+    ORDER BY p.payment_date ASC
     LIMIT 50
 ");
 $payments_stmt->execute();
@@ -137,6 +137,7 @@ $payments = $payments_stmt->get_result();
                             <table>
                                 <thead>
                                     <tr>
+                                        <th>#</th>
                                         <th>Farmer</th>
                                         <th>Total Liters</th>
                                         <th>Total Earned</th>
@@ -145,10 +146,11 @@ $payments = $payments_stmt->get_result();
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <?php while ($farmer = $farmers->fetch_assoc()): 
+                                    <?php $farmers->data_seek(0); $num = 1; while ($farmer = $farmers->fetch_assoc()): 
                                         $balance = $farmer['total_earned'] - $farmer['total_paid'];
                                     ?>
                                         <tr>
+                                            <td><?php echo $num++; ?></td>
                                             <td>
                                                 <strong><?php echo htmlspecialchars($farmer['name']); ?></strong>
                                                 <br><small style="color: var(--text-muted);"><?php echo htmlspecialchars($farmer['phone']); ?></small>
@@ -181,6 +183,7 @@ $payments = $payments_stmt->get_result();
                             <table>
                                 <thead>
                                     <tr>
+                                        <th>#</th>
                                         <th>Date</th>
                                         <th>Farmer</th>
                                         <th>Amount</th>
@@ -190,9 +193,10 @@ $payments = $payments_stmt->get_result();
                                 </thead>
                                 <tbody>
                                     <?php if ($payments->num_rows > 0): ?>
-                                        <?php while ($payment = $payments->fetch_assoc()): ?>
+                                        <?php $num = 1; while ($payment = $payments->fetch_assoc()): ?>
                                             <tr>
-                                                <td><?php echo date('d M Y, g:i A', strtotime($payment['payment_date'])); ?></td>
+                                                <td><?php echo $num++; ?></td>
+                                                <td><?php echo date('d M Y, g:i:s A', strtotime($payment['payment_date'])); ?></td>
                                                 <td><strong><?php echo htmlspecialchars($payment['farmer_name']); ?></strong></td>
                                                 <td>KES <?php echo number_format($payment['amount'], 0); ?></td>
                                                 <td><?php echo ucfirst($payment['payment_method']); ?></td>
@@ -205,7 +209,7 @@ $payments = $payments_stmt->get_result();
                                         <?php endwhile; ?>
                                     <?php else: ?>
                                         <tr>
-                                            <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 40px;">No payments found</td>
+                                            <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 40px;">No payments found</td>
                                         </tr>
                                     <?php endif; ?>
                                 </tbody>

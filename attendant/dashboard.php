@@ -123,15 +123,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['record_milk'])) {
                     <div class="card-body">
                         <form method="POST" action="" style="max-width: 500px;">
                             <div class="form-group">
-                                <label for="farmer_id">Select Farmer</label>
-                                <select id="farmer_id" name="farmer_id" class="form-control" required>
-                                    <option value="">-- Select Farmer --</option>
-                                    <?php while ($farmer = $farmers->fetch_assoc()): ?>
-                                        <option value="<?php echo $farmer['id']; ?>">
-                                            <?php echo htmlspecialchars($farmer['name'] . ' - ' . $farmer['phone']); ?>
-                                        </option>
-                                    <?php endwhile; ?>
-                                </select>
+                                <label for="farmer_search">Search Farmer</label>
+                                <input type="text" id="farmer_search" class="form-control" placeholder="Start typing to search farmer..." autocomplete="off">
+                                <input type="hidden" id="farmer_id" name="farmer_id" required>
+                                <div id="farmer_results" class="search-results" style="display: none;"></div>
                             </div>
                             
                             <div class="form-group">
@@ -162,46 +157,104 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['record_milk'])) {
                 
                 <!-- Recent Records -->
                 <div class="card">
-                    <div class="card-header">
-                        <h2>Today's Collections</h2>
+                    <div class="card-header" onclick="toggleCollections()" style="cursor: pointer;">
+                        <h2>Today's Collections <span style="color: var(--text-muted); font-weight: normal; font-size: 14px;">(<?php echo $recent_records->num_rows; ?> records)</span></h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="collectionsIcon" style="transition: transform 0.3s;"><path d="m6 9 6 6 6-6"/></svg>
                     </div>
-                    <div class="card-body" style="padding: 0;">
-                        <div class="table-container">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Time</th>
-                                        <th>Farmer</th>
-                                        <th>Liters</th>
-                                        <th>Total</th>
-                                        <th>Recorded By</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if ($recent_records->num_rows > 0): ?>
-                                        <?php while ($record = $recent_records->fetch_assoc()): ?>
-                                            <tr>
-                                                <td><?php echo date('g:i A', strtotime($record['collection_date'])); ?></td>
-                                                <td><?php echo htmlspecialchars($record['farmer_name']); ?></td>
-                                                <td><?php echo number_format($record['liters'], 2); ?> L</td>
-                                                <td><strong>KES <?php echo number_format($record['total_amount'], 0); ?></strong></td>
-                                                <td><small><?php echo htmlspecialchars($record['recorded_by']); ?></small></td>
-                                            </tr>
-                                        <?php endwhile; ?>
-                                    <?php else: ?>
-                                        <tr>
-                                            <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 40px;">No collections today</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                    <div id="collectionsList" style="display: none; padding: 15px;">
+                        <?php if ($recent_records->num_rows > 0): ?>
+                            <?php while ($record = $recent_records->fetch_assoc()): ?>
+                                <div style="padding: 10px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
+                                    <div>
+                                        <strong><?php echo htmlspecialchars($record['farmer_name']); ?></strong><br>
+                                        <small style="color: var(--text-muted);"><?php echo date('d M Y, g:i:s A', strtotime($record['collection_date'])); ?> - <?php echo htmlspecialchars($record['recorded_by']); ?></small>
+                                    </div>
+                                    <div style="text-align: right;">
+                                        <strong><?php echo number_format($record['liters'], 2); ?> L</strong><br>
+                                        <small>KES <?php echo number_format($record['total_amount'], 0); ?></small>
+                                    </div>
+                                </div>
+                            <?php endwhile; ?>
+                        <?php else: ?>
+                            <p style="text-align: center; color: var(--text-muted); padding: 20px;">No collections today</p>
+                        <?php endif; ?>
                     </div>
+
+<script>
+function toggleCollections() {
+    var el = document.getElementById('collectionsList');
+    var icon = document.getElementById('collectionsIcon');
+    if (el.style.display === 'none') {
+        el.style.display = 'block';
+        icon.style.transform = 'rotate(180deg)';
+    } else {
+        el.style.display = 'none';
+        icon.style.transform = 'rotate(0deg)';
+    }
+}
+</script>
                 </div>
             </main>
         </div>
     </div>
     
     <script src="../assets/js/main.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const searchInput = document.getElementById('farmer_search');
+            const farmerIdInput = document.getElementById('farmer_id');
+            const resultsDiv = document.getElementById('farmer_results');
+            let searchTimeout;
+
+            searchInput.addEventListener('input', function() {
+                clearTimeout(searchTimeout);
+                const term = this.value.trim();
+                
+                if (term.length < 2) {
+                    resultsDiv.style.display = 'none';
+                    resultsDiv.innerHTML = '';
+                    return;
+                }
+                
+                searchTimeout = setTimeout(function() {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('GET', '../api/search_farmers.php?q=' + encodeURIComponent(term), true);
+                    xhr.onreadystatechange = function() {
+                        if (xhr.readyState === 4 && xhr.status === 200) {
+                            const farmers = JSON.parse(xhr.responseText);
+                            if (farmers.length > 0) {
+                                let html = '';
+                                farmers.forEach(function(farmer) {
+                                    html += '<div class="search-result-item" data-id="' + farmer.id + '" data-name="' + farmer.name + '">' +
+                                        '<strong>' + farmer.name + '</strong><br><small>' + farmer.phone + '</small>' +
+                                        '</div>';
+                                });
+                                resultsDiv.innerHTML = html;
+                                resultsDiv.style.display = 'block';
+                                
+                                document.querySelectorAll('.search-result-item').forEach(function(item) {
+                                    item.addEventListener('click', function() {
+                                        searchInput.value = this.getAttribute('data-name');
+                                        farmerIdInput.value = this.getAttribute('data-id');
+                                        resultsDiv.style.display = 'none';
+                                    });
+                                });
+                            } else {
+                                resultsDiv.innerHTML = '<div class="search-result-item">No farmers found</div>';
+                                resultsDiv.style.display = 'block';
+                            }
+                        }
+                    };
+                    xhr.send();
+                }, 200);
+            });
+
+            document.addEventListener('click', function(e) {
+                if (!searchInput.contains(e.target) && !resultsDiv.contains(e.target)) {
+                    resultsDiv.style.display = 'none';
+                }
+            });
+        });
+    </script>
 </body>
 </html>
